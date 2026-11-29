@@ -4,3 +4,4 @@ scikit-image>=0.22
 matplotlib>=3.8
 pillow>=10.0
 jupyter
+pytest

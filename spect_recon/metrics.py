@@ -1,4 +1,4 @@
-"""Image quality metrics and profiles (thesis section 1.4)."""
+"""Image quality metrics and profiles (docs/algorithms.md §8, thesis section 1.4)."""
 
 import numpy as np
 from scipy.ndimage import map_coordinates
@@ -6,16 +6,19 @@ from skimage.metrics import structural_similarity
 
 
 def rmse(reference, image):
+    """[Eq. RMSE] sqrt(mean((x - y)^2)) (thesis eq. 11)."""
     return float(np.sqrt(np.mean((reference - image) ** 2)))
 
 
 def ssim(reference, image):
+    """[Eq. SSIM] scikit-image implementation, data_range = range of the reference (thesis eq. 12)."""
     return float(structural_similarity(reference, image,
                                        data_range=float(reference.max() - reference.min())))
 
 
 def poisson_loglike(measured, projection):
-    """Poisson log-likelihood without the constant ln(g_i!) term."""
+    """[Eq. LOGLIKE] sum_i [g_i ln(gbar_i) - gbar_i], without the constant ln(g_i!) term
+    (docs §4, thesis eq. 17)."""
     mask = projection > 0
     return float((measured[mask] * np.log(projection[mask]) - projection[mask]).sum())
 

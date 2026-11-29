@@ -41,6 +41,8 @@ spect-iterative-reconstruction/
 │   ├── reconstruction.py          # fbp, mlem, map_mrp, osem_mrp
 │   ├── metrics.py                 # rmse, ssim, log-likelihood, profiles
 │   └── plotting.py                # shared figures
+├── tests/
+│   └── test_principles.py     # checks against the theory
 └── notebooks/
     ├── 01_phantoms.ipynb
     ├── 02_FBP_vs_MLEM.ipynb
@@ -71,22 +73,38 @@ import spect_recon as sr
 
 image = sr.load_phantom("nema")
 measured, _ = sr.simulate_measurement(image, counts=int(5e6), seed=0)
-res = sr.map_mrp(measured, niter=30, beta=1.2, window=5, reference=image)
+res = sr.map_mrp(measured, niter=200, beta=0.8, window=5, reference=image)
 print(res.summary())
 ```
 
 See the **[usage guide](docs/usage.md)** for details, and **[algorithms](docs/algorithms.md)** for the theory.
 
-## Simulation settings (thesis)
-| Item | Value |
+## Default settings
+All parameters can be changed in the parameters cell of each notebook. The defaults are only starting points for exploring the algorithms.
+
+| Item | Default |
 | --- | --- |
 | Image size | 300 × 300 pixels (1 mm/pixel) |
 | Projection angles | 0°–179°, 1° step (180 angles) |
 | Count levels | 5·10⁵, 1·10⁶, 5·10⁶, 1·10⁷ |
-| MRP median window / β | 5 × 5 / 1.2 |
-| OSEM subsets studied | 3, 6, 9, 12, 15, 18, 20, 30 |
+| MRP median window / β | 5 × 5 / 0.8 (the penalty is guaranteed positive for β ≤ 1) |
+| OSEM subsets | 6 (sweep: 3–30) |
 
-## Main findings
+## Verifying the implementation
+Every formula is tagged in the code with an `[Eq. ...]` label. The **[formula → code lookup table](docs/algorithms.md#lookup-table-formula--code)** gives, for each formula, the file and line range that implement it and the test that checks it.
+
+`tests/test_principles.py` checks that the code follows the theory:
+- the back projector is the adjoint of the projector up to a constant;
+- the Poisson noise is unbiased;
+- the MLEM log-likelihood increases monotonically, and MLEM preserves counts and positivity;
+- MAP-MRP with β = 0 equals MLEM, and OSEM-MRP with one subset equals MAP-MRP;
+- the MRP penalty is positive for β ≤ 1, and a locally monotonic image is a fixed point of the prior.
+
+```bash
+python -m pytest -q
+```
+
+## Findings of the thesis
 - **FBP** is the most affected by noise, especially at low counts.
 - **MLEM** reaches its best RMSE after a few iterations and then degrades as noise is amplified, even though the log-likelihood keeps increasing.
 - **MAP-MRP** suppresses noise while preserving edges, and its RMSE/SSIM stay stable after convergence. A median window that is too large (7 × 7) shrinks small structures such as the 13 mm sphere.

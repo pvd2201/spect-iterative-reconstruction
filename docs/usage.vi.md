@@ -9,7 +9,8 @@
 5. [Dùng gói `spect_recon` trong code riêng](#5-dùng-gói-spect_recon-trong-code-riêng)
 6. [Thêm phantom hoặc thuật toán mới](#6-thêm-phantom-hoặc-thuật-toán-mới)
 7. [Lưu thay đổi lên GitHub](#7-lưu-thay-đổi-lên-github)
-8. [Lỗi thường gặp](#8-lỗi-thường-gặp)
+8. [Kiểm tra tính đúng của code](#8-kiểm-tra-tính-đúng-của-code)
+9. [Lỗi thường gặp](#9-lỗi-thường-gặp)
 
 ---
 
@@ -39,9 +40,9 @@ Nên chạy các notebook theo thứ tự đánh số. Thứ tự này đi theo 
 | Notebook | Nội dung | Thời gian (ước tính) |
 |---|---|---|
 | `01_phantoms` | Tạo 3 phantom, xem sinogram | < 1 phút |
-| `02_FBP_vs_MLEM` | FBP và MLEM, sự hội tụ, khảo sát số đếm | ~3 phút |
-| `03_MLEM_vs_MAP-MRP` | MLEM và MAP-MRP, profile, khảo sát số đếm | ~4 phút |
-| `04_MRP_parameter_survey` | Ảnh hưởng của cửa sổ trung vị và β | ~10 phút |
+| `02_FBP_vs_MLEM` | FBP và MLEM, sự hội tụ, khảo sát số đếm | ~10 phút |
+| `03_MLEM_vs_MAP-MRP` | MLEM và MAP-MRP, profile, khảo sát số đếm | ~25 phút |
+| `04_MRP_parameter_survey` | Ảnh hưởng của cửa sổ trung vị và β | ~25 phút |
 | `05_MAP-MRP_vs_OSEM-MRP` | Tốc độ và chất lượng của OSEM-MRP | ~10 phút (+ Bảng 3 nếu bật) |
 
 - Bấm **Run All** để chạy cả notebook, hoặc nhấn `Shift + Enter` để chạy từng ô.
@@ -56,7 +57,7 @@ Mỗi notebook có một ô **Thông số** ở đầu. Chỉ cần sửa ô nà
 PHANTOM = "nema"          # "nema" | "grayscale" | "shepplogan"
 COUNTS = int(5e6)         # tổng số đếm
 NITER = 30                # số vòng lặp
-BETA = 1.2                # hệ số điều hòa MRP
+BETA = 0.8                # hệ số điều hòa MRP (β ≤ 1: hệ số phạt luôn dương)
 WINDOW = 5                # cửa sổ trung vị
 SEED = 0                  # cố định nhiễu; None = mỗi lần chạy một nhiễu khác
 ```
@@ -75,7 +76,7 @@ import spect_recon as sr
 image = sr.load_phantom("nema")                                  # ảnh [0, 1], 300 × 300
 measured, _ = sr.simulate_measurement(image, counts=int(1e6), seed=0)
 
-res = sr.map_mrp(measured, niter=30, beta=1.2, window=5, reference=image)
+res = sr.map_mrp(measured, niter=200, beta=0.8, window=5, reference=image)
 print(res.summary())          # vòng lặp tốt nhất, RMSE, SSIM, thời gian
 best = res.best_image         # ảnh tại vòng có RMSE nhỏ nhất
 res.rmse, res.ssim            # giá trị theo từng vòng lặp
@@ -129,7 +130,15 @@ Sau đó vào trang repo trên GitHub, bấm **Compare & pull request**, rồi *
 > **Mẹo:** notebook lưu cả ảnh đầu ra nên file khá lớn. Nếu chỉ sửa code, có thể chọn **Clear All Outputs** trước khi commit để diff gọn hơn.
 > Không đưa lên GitHub các file cá nhân như bản PDF đồ án, dữ liệu bệnh nhân hay mật khẩu.
 
-## 8. Lỗi thường gặp
+## 8. Kiểm tra tính đúng của code
+
+```bash
+python -m pytest -q
+```
+
+`tests/test_principles.py` kiểm tra thuật toán theo lý thuyết: phép chiếu ngược là chuyển vị, log-likelihood tăng đơn điệu, MAP-MRP với β = 0 trùng MLEM, OSEM-MRP với 1 tập con trùng MAP-MRP, hệ số phạt MRP dương. Nên chạy lại sau mỗi lần sửa `spect_recon/`. Cần cài trước: `pip install pytest`.
+
+## 9. Lỗi thường gặp
 
 | Lỗi | Cách xử lý |
 |---|---|

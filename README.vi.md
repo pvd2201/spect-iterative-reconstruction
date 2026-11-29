@@ -41,6 +41,8 @@ spect-iterative-reconstruction/
 │   ├── reconstruction.py          # fbp, mlem, map_mrp, osem_mrp
 │   ├── metrics.py                 # rmse, ssim, log-likelihood, profile
 │   └── plotting.py                # hàm vẽ đồ thị
+├── tests/
+│   └── test_principles.py     # kiểm tra theo lý thuyết
 └── notebooks/
     ├── 01_phantoms.ipynb
     ├── 02_FBP_vs_MLEM.ipynb
@@ -71,22 +73,38 @@ import spect_recon as sr
 
 image = sr.load_phantom("nema")
 measured, _ = sr.simulate_measurement(image, counts=int(5e6), seed=0)
-res = sr.map_mrp(measured, niter=30, beta=1.2, window=5, reference=image)
+res = sr.map_mrp(measured, niter=200, beta=0.8, window=5, reference=image)
 print(res.summary())
 ```
 
 Xem chi tiết trong **[hướng dẫn sử dụng](docs/usage.vi.md)** và phần lý thuyết trong **[nguyên lý thuật toán](docs/algorithms.vi.md)**.
 
-## Thông số mô phỏng (theo đồ án)
-| Thông số | Giá trị |
+## Thông số mặc định
+Mọi thông số đều thay đổi được trong ô **Thông số** của từng notebook. Giá trị mặc định chỉ là điểm khởi đầu để tìm hiểu thuật toán.
+
+| Thông số | Mặc định |
 | --- | --- |
 | Kích thước ảnh | 300 × 300 pixel (1 mm/pixel) |
 | Góc chiếu | 0°–179°, bước 1° (180 góc) |
 | Mức số đếm | 5·10⁵, 1·10⁶, 5·10⁶, 1·10⁷ |
-| Cửa sổ trung vị / β của MRP | 5 × 5 / 1,2 |
-| Số tập con OSEM đã khảo sát | 3, 6, 9, 12, 15, 18, 20, 30 |
+| Cửa sổ trung vị / β của MRP | 5 × 5 / 0,8 (với β ≤ 1, hệ số phạt chắc chắn dương) |
+| Số tập con OSEM | 6 (khảo sát: 3–30) |
 
-## Kết quả chính
+## Kiểm tra tính đúng của code
+Mỗi công thức được đánh dấu trong code bằng nhãn `[Eq. ...]`. **[Bảng tra cứu công thức → code](docs/algorithms.vi.md#bảng-tra-cứu-công-thức--code)** cho biết, với từng công thức, file và vùng dòng cài đặt nó, cùng với test kiểm chứng tương ứng.
+
+`tests/test_principles.py` kiểm tra rằng code tuân theo lý thuyết:
+- phép chiếu ngược là chuyển vị của phép chiếu thuận, sai khác một hằng số;
+- nhiễu Poisson không chệch;
+- log-likelihood của MLEM tăng đơn điệu, MLEM bảo toàn số đếm và giữ ảnh dương;
+- MAP-MRP với β = 0 trùng MLEM, và OSEM-MRP với 1 tập con trùng MAP-MRP;
+- hệ số phạt MRP dương khi β ≤ 1, và ảnh đơn điệu cục bộ là điểm bất động của tiên nghiệm.
+
+```bash
+python -m pytest -q
+```
+
+## Kết quả của đồ án
 - **FBP** bị ảnh hưởng bởi nhiễu rõ nhất, đặc biệt khi số đếm thấp.
 - **MLEM** đạt RMSE nhỏ nhất sau một số vòng lặp, rồi chất lượng giảm dần vì nhiễu bị khuếch đại, dù log-likelihood vẫn tiếp tục tăng.
 - **MAP-MRP** giảm nhiễu nhưng vẫn giữ được biên, và RMSE/SSIM ổn định sau khi hội tụ. Cửa sổ trung vị quá lớn (7 × 7) làm các cấu trúc nhỏ như quả cầu 13 mm bị thu hẹp.

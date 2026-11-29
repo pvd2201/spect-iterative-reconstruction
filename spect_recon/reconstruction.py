@@ -94,19 +94,23 @@ class _Tracker:
 
 
 def fbp(measured, theta=THETA, filter_name="ramp"):
+    """[Eq. FBP] Filtered back projection, docs/algorithms.md §3.
+
+    Analytic reference only: uses scikit-image's ramp-filtered ``iradon`` directly.
+    """
     return iradon(measured, theta, filter_name=filter_name, circle=False)
 
 
 def mrp_penalty(x, beta, window=5, eps=EPS):
-    """MRP penalty 1 + beta * (x - M) / M, where M is the median of each
-    ``window x window`` neighbourhood of ``x`` (eq. 40-41).
+    """[Eq. MRP] Penalty P_j = 1 + beta * (f_j - M_j) / M_j, docs/algorithms.md §6
+    (thesis eq. 40-41). M_j is the median of the ``window x window`` neighbourhood.
 
     Since x >= 0, the penalty is >= 1 - beta, so it is always positive for
     beta <= 1. For beta > 1 it becomes <= 0 where x < M (1 - 1/beta); it is
     then clipped to ``eps``, which multiplies that pixel by ~1/eps (divergence).
     """
-    med = median_filter(x, size=window, mode="reflect")
-    return np.maximum(1 + beta * (x - med) / (med + eps), eps)
+    med = median_filter(x, size=window, mode="reflect")         # M_j = median of N_j
+    return np.maximum(1 + beta * (x - med) / (med + eps), eps)  # 1 + beta (f_j - M_j) / M_j
 
 
 def _apply_mrp(update, x, beta, window, result):
@@ -116,16 +120,19 @@ def _apply_mrp(update, x, beta, window, result):
 
 
 def _em_iterations(measured, theta, niter, beta, window, reference, track_loglike, method):
+    """Shared loop of MLEM (beta = 0) and MAP-MRP (beta > 0)."""
     result = ReconResult(method=method, image=None)
     track = _Tracker(result, reference, measured, theta, track_loglike)
 
-    sens = sensitivity_map(measured.shape, theta)
-    x = np.ones_like(sens, dtype=np.float32) if reference is None else np.ones_like(reference)
+    sens = sensitivity_map(measured.shape, theta)               # [Eq. SENS]  s = Aᵀ1
+    x = np.ones_like(sens, dtype=np.float32) if reference is None else np.ones_like(reference)  # f(0) = 1
     for k in range(niter):
-        ratio = measured / (forward_project(x, theta) + EPS)
-        update = np.maximum(x * back_project(ratio, theta) / sens, EPS)
+        # [Eq. MLEM]  f(k+1) = f(k) / Aᵀ1 · Aᵀ[ g / A f(k) ]   (docs §4, thesis eq. 27 / 44)
+        ratio = measured / (forward_project(x, theta) + EPS)    #   g / A f(k)
+        update = np.maximum(x * back_project(ratio, theta) / sens, EPS)  # f(k) · Aᵀ[...] / Aᵀ1
         if beta:
-            # One-Step-Late: the penalty uses the image of the previous iteration
+            # [Eq. MAP-MRP]  f(k+1) = f_MLEM(k+1) / P(f(k))   (docs §6, thesis eq. 41 / 42)
+            # One-Step-Late: the penalty is evaluated on the previous image x = f(k)
             update = _apply_mrp(update, x, beta, window, result)
         x = np.maximum(update, EPS)
         track(k, x)
@@ -139,36 +146,41 @@ def mlem(measured, theta=THETA, niter=30, reference=None, track_loglike=False):
     return _em_iterations(measured, theta, niter, 0.0, None, reference, track_loglike, "MLEM")
 
 
-def map_mrp(measured, theta=THETA, niter=30, beta=1.2, window=5, reference=None, track_loglike=False):
+def map_mrp(measured, theta=THETA, niter=30, beta=0.8, window=5, reference=None, track_loglike=False):
     """MAP-EM with the Median Root Prior (One-Step-Late)."""
     return _em_iterations(measured, theta, niter, beta, window, reference, track_loglike, "MAP-MRP")
 
 
 def make_subsets(n_angles, n_subsets):
-    """Interleaved, non-overlapping angle subsets: {0, S, 2S, ...}, {1, S+1, ...}, ..."""
+    """[Eq. SUBSETS] Interleaved, non-overlapping angle subsets:
+    {0, S, 2S, ...}, {1, S+1, ...}, ... (docs §5, thesis eq. 28-29)."""
     return [np.arange(s, n_angles, n_subsets) for s in range(n_subsets)]
 
 
-def osem_mrp(measured, theta=THETA, niter=30, n_subsets=6, beta=1.2, window=5, reference=None):
-    """OSEM with the MRP penalty applied after each full pass over the subsets.
+def osem_mrp(measured, theta=THETA, niter=30, n_subsets=6, beta=0.8, window=5, reference=None):
+    """OSEM with the MRP penalty applied once after each full pass over the subsets.
 
-    ``beta=0`` gives plain OSEM. Note: as in the thesis code, the penalty is
-    computed from the image obtained after the last subset of the current
-    iteration (not from the image of the previous iteration as in MAP-MRP).
+    The penalty follows One-Step-Late: it is computed from the image at the
+    start of the iteration, exactly as in MAP-MRP. Hence ``n_subsets=1`` gives
+    MAP-MRP and ``beta=0`` gives plain OSEM.
     """
     result = ReconResult(method="OSEM-MRP" if beta else "OSEM", image=None)
     track = _Tracker(result, reference, measured, theta, False)   # timer starts before subset preparation
 
     subsets = make_subsets(len(theta), n_subsets)
-    sens_subs = [sensitivity_map(measured[:, idx].shape, theta[idx]) for idx in subsets]
+    sens_subs = [sensitivity_map(measured[:, idx].shape, theta[idx]) for idx in subsets]  # [Eq. SENS] A_Srᵀ1
 
-    x = np.ones_like(sens_subs[0], dtype=np.float32) if reference is None else np.ones_like(reference)
+    x = np.ones_like(sens_subs[0], dtype=np.float32) if reference is None else np.ones_like(reference)  # f(0) = 1
     for k in range(niter):
+        x_prev = x                                               # f(k) = image at the start of iteration k
         for idx, sens in zip(subsets, sens_subs):
+            # [Eq. OSEM]  f(k,r) = f(k,r-1) / A_Srᵀ1 · A_Srᵀ[ g_Sr / A_Sr f(k,r-1) ]   (docs §5, thesis eq. 33 / 45)
             ratio = measured[:, idx] / (forward_project(x, theta[idx]) + EPS)
             x = np.maximum(x * back_project(ratio, theta[idx]) / sens, EPS)
         if beta:
-            x = np.maximum(_apply_mrp(x, x, beta, window, result), EPS)
+            # [Eq. OSEM-MRP]  f(k+1) = f(k,S) / P(f(k))   (docs §7)
+            # One-Step-Late: penalty evaluated on the image at the start of the iteration
+            x = np.maximum(_apply_mrp(x, x_prev, beta, window, result), EPS)
         track(k, x)
 
     result.image = x

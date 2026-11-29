@@ -9,7 +9,8 @@
 5. [Using the `spect_recon` package](#5-using-the-spect_recon-package)
 6. [Adding a phantom or an algorithm](#6-adding-a-phantom-or-an-algorithm)
 7. [Saving changes to GitHub](#7-saving-changes-to-github)
-8. [Troubleshooting](#8-troubleshooting)
+8. [Checking the implementation](#8-checking-the-implementation)
+9. [Troubleshooting](#9-troubleshooting)
 
 ---
 
@@ -36,9 +37,9 @@ Run the notebooks in numerical order. The order follows chapter III of the thesi
 | Notebook | Content | Approx. time |
 |---|---|---|
 | `01_phantoms` | Build the 3 phantoms, view sinograms | < 1 min |
-| `02_FBP_vs_MLEM` | FBP vs. MLEM, convergence, count-level study | ~3 min |
-| `03_MLEM_vs_MAP-MRP` | MLEM vs. MAP-MRP, profiles, count-level study | ~4 min |
-| `04_MRP_parameter_survey` | Effect of the median window and β | ~10 min |
+| `02_FBP_vs_MLEM` | FBP vs. MLEM, convergence, count-level study | ~10 min |
+| `03_MLEM_vs_MAP-MRP` | MLEM vs. MAP-MRP, profiles, count-level study | ~25 min |
+| `04_MRP_parameter_survey` | Effect of the median window and β | ~25 min |
 | `05_MAP-MRP_vs_OSEM-MRP` | Speed and quality of OSEM-MRP | ~10 min (+ Table 3 if enabled) |
 
 - Use **Run All**, or press `Shift + Enter` to run one cell at a time.
@@ -53,7 +54,7 @@ Every notebook has a **parameters** cell near the top. Edit it and run the noteb
 PHANTOM = "nema"          # "nema" | "grayscale" | "shepplogan"
 COUNTS = int(5e6)         # total counts
 NITER = 30                # number of iterations
-BETA = 1.2                # MRP weight
+BETA = 0.8                # MRP weight (β ≤ 1 keeps the penalty positive)
 WINDOW = 5                # median window size
 SEED = 0                  # fixed noise; None = new noise realization on every run
 ```
@@ -72,7 +73,7 @@ import spect_recon as sr
 image = sr.load_phantom("nema")                                  # [0, 1], 300 × 300
 measured, _ = sr.simulate_measurement(image, counts=int(1e6), seed=0)
 
-res = sr.map_mrp(measured, niter=30, beta=1.2, window=5, reference=image)
+res = sr.map_mrp(measured, niter=200, beta=0.8, window=5, reference=image)
 print(res.summary())          # best iteration, RMSE, SSIM, time
 best = res.best_image         # image at the lowest-RMSE iteration
 res.rmse, res.ssim            # per-iteration values
@@ -111,7 +112,15 @@ git push
 
 For larger changes, work on a branch (`git checkout -b my-branch`, then `git push -u origin my-branch`) and open a pull request on GitHub.
 
-## 8. Troubleshooting
+## 8. Checking the implementation
+
+```bash
+python -m pytest -q
+```
+
+`tests/test_principles.py` checks the algorithms against their theory (adjoint projector, monotonic log-likelihood, MAP-MRP with β = 0 equals MLEM, OSEM-MRP with one subset equals MAP-MRP, positivity of the MRP penalty). Run it after every change to `spect_recon/`. It needs `pip install pytest`.
+
+## 9. Troubleshooting
 
 | Problem | Fix |
 |---|---|
